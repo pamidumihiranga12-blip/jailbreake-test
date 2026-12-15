@@ -75,7 +75,19 @@ async function start() {
 
   const server = http.createServer(async (req, res) => {
     const parsedUrl = new URL(req.url, `http://${HOST}:${PORT}`);
-    const pathname = parsedUrl.pathname;
+    let pathname = parsedUrl.pathname;
+
+    // Support both `/jb-api/*` (collision-safe behind host proxies) and `/api/*`
+    // (including when mounted under a proxy subpath prefix).
+    const apiMatch = pathname.match(/(?:^|\/)(?:jb-api|api)(\/.*)$/);
+    if (apiMatch) {
+      pathname = `/api${apiMatch[1]}`;
+    }
+
+    if (req.method === 'OPTIONS' && pathname.startsWith('/api/')) {
+      res.writeHead(204);
+      return res.end();
+    }
 
     // API routes (identical real backend services as Electron IPC)
     if (pathname.startsWith('/api/')) {
@@ -302,8 +314,12 @@ async function start() {
       }
     }
 
-    // Serve built static assets from dist/
-    const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+    // Serve built static assets from dist/ (also strip optional subpath prefixes like /preview/4177/)
+    let rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+    const assetMatch = rel.match(/(?:^|\/)(assets\/.+)$/);
+    if (assetMatch) {
+      rel = assetMatch[1];
+    }
     const safePath = path.resolve(DIST_DIR, rel);
     if (!safePath.startsWith(DIST_DIR + path.sep) && safePath !== DIST_DIR) {
       res.writeHead(403);
@@ -312,6 +328,11 @@ async function start() {
 
     let fileToServe = safePath;
     if (!fs.existsSync(fileToServe) || fs.statSync(fileToServe).isDirectory()) {
+      const extGuess = path.extname(rel);
+      if (extGuess && extGuess !== '.html') {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Not found');
+      }
       fileToServe = path.join(DIST_DIR, 'index.html');
     }
     if (!fs.existsSync(fileToServe)) {

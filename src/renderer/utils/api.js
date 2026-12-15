@@ -9,19 +9,49 @@
 
 const hasElectron = typeof window !== 'undefined' && Boolean(window.jbAssistant);
 
+/**
+ * Resolve API URL relative to the document base URI (matching Vite's `base: './'`)
+ * so requests stay inside subpath-mounted reverse proxies and use `/jb-api/` to
+ * avoid colliding with any host proxy that reserves root `/api/`.
+ */
+function resolveApiUrl(endpoint, prefix = 'jb-api') {
+  const normalized = String(endpoint || '').replace(/^\/+/, '');
+  const base = (typeof document !== 'undefined' && document.baseURI) || window.location.href;
+  return new URL(`${prefix}/${normalized}`, base).toString();
+}
+
+async function fetchJsonAt(url, method, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  try {
+    return { status: res.status, json: JSON.parse(text) };
+  } catch {
+    return { status: res.status, json: null };
+  }
+}
+
 async function httpJson(endpoint, method = 'GET', body = undefined) {
   try {
-    const res = await fetch(`/api${endpoint}`, {
-      method,
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const text = await res.text();
-    try {
-      return JSON.parse(text);
-    } catch {
-      return { ok: false, error: `Invalid server response (HTTP ${res.status}).` };
+    const primaryUrl = resolveApiUrl(endpoint, 'jb-api');
+    const primary = await fetchJsonAt(primaryUrl, method, body);
+    if (primary.json !== null) return primary.json;
+
+    // Fallback to document-relative `api/` in case an older preview server is running
+    if (primary.status === 404) {
+      const fallbackUrl = resolveApiUrl(endpoint, 'api');
+      const fallback = await fetchJsonAt(fallbackUrl, method, body);
+      if (fallback.json !== null) return fallback.json;
+      return {
+        ok: false,
+        error: `Backend API endpoint not found (HTTP ${primary.status}). Ensure you opened the live preview server on port 4177 (not a static file preview) or launch via Electron.`,
+      };
     }
+
+    return { ok: false, error: `Invalid server response (HTTP ${primary.status}).` };
   } catch {
     return {
       ok: false,
