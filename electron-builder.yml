@@ -1,0 +1,42 @@
+appId: com.iosjailbreakassistant.desktop
+productName: iOS Jailbreak Assistant
+copyright: Copyright © 2026 iOS Jailbreak Assistant Contributors
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - electron/**/*
+  - src/main/**/*
+  - src/shared/**/*
+  - assets/**/*
+  - node_modules/**/*
+  - package.json
+asarUnpack:
+  - node_modules/sql.js/dist/sql-wasm.wasm
+extraResources:
+  - from: assets/icon.svg
+    to: icon.svg
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+    - target: portable
+      arch:
+        - x64
+  artifactName: "${productName}-${version}-win-${arch}.${ext}"
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: iOS Jailbreak Assistant
+  deleteAppDataOnUninstall: false
+linux:
+  target:
+    - AppImage
+  category: Utility

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111A28"/>
+      <stop offset="100%" stop-color="#090D14"/>
+    </linearGradient>
+    <linearGradient id="shieldGrad" x1="32" y1="24" x2="96" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="accentGlow" x1="48" y1="42" x2="80" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)" stroke="#1E2B40" stroke-width="2.5"/>
+  <!-- Outer precision ring -->
+  <path d="M64 16L102 31V62C102 85.2 85.8 103.8 64 111C42.2 103.8 26 85.2 26 62V31L64 16Z" fill="#0D1521" stroke="url(#shieldGrad)" stroke-width="3.5" stroke-linejoin="round"/>
+  <!-- Minimalist phone silhouette inside shield -->
+  <rect x="49" y="38" width="30" height="50" rx="6" fill="#09101A" stroke="#7DD3FC" stroke-width="2.2"/>
+  <rect x="59" y="42" width="10" height="2.4" rx="1.2" fill="#38BDF8" opacity="0.9"/>
+  <!-- Unlocked / verified check vector -->
+  <path d="M56.5 64.5L62 70L72 58.5" stroke="url(#accentGlow)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Hardware trace ticks -->
+  <path d="M40 53H49M40 63H49M40 73H49M79 53H88M79 63H88M79 73H88" stroke="#1E3A5F" stroke-width="2" stroke-linecap="round"/>
+</svg>
