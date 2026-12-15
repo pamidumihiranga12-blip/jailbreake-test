@@ -76,6 +76,12 @@ async function start() {
   const server = http.createServer(async (req, res) => {
     const parsedUrl = new URL(req.url, `http://${HOST}:${PORT}`);
     let pathname = parsedUrl.pathname;
+    console.log(`[preview] ${req.method} ${req.url} (host=${req.headers.host || '-'})`);
+
+    if (pathname.endsWith('/favicon.ico')) {
+      res.writeHead(204);
+      return res.end();
+    }
 
     // Support both `/jb-api/*` (collision-safe behind host proxies) and `/api/*`
     // (including when mounted under a proxy subpath prefix).

@@ -26,36 +26,62 @@ async function fetchJsonAt(url, method, body) {
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  const contentType = res.headers.get('content-type') || 'unknown';
   const text = await res.text();
   try {
-    return { status: res.status, json: JSON.parse(text) };
+    return { status: res.status, contentType, json: JSON.parse(text), bodySnippet: '' };
   } catch {
-    return { status: res.status, json: null };
+    return {
+      status: res.status,
+      contentType,
+      json: null,
+      bodySnippet: text.replace(/\s+/g, ' ').trim().slice(0, 120),
+    };
   }
 }
 
 async function httpJson(endpoint, method = 'GET', body = undefined) {
+  const pageUrl = typeof window !== 'undefined' ? window.location.href.split('#')[0] : 'unknown';
+  let primaryUrl = '';
+  let fallbackUrl = '';
   try {
-    const primaryUrl = resolveApiUrl(endpoint, 'jb-api');
+    primaryUrl = resolveApiUrl(endpoint, 'jb-api');
     const primary = await fetchJsonAt(primaryUrl, method, body);
     if (primary.json !== null) return primary.json;
 
     // Fallback to document-relative `api/` in case an older preview server is running
     if (primary.status === 404) {
-      const fallbackUrl = resolveApiUrl(endpoint, 'api');
+      fallbackUrl = resolveApiUrl(endpoint, 'api');
       const fallback = await fetchJsonAt(fallbackUrl, method, body);
       if (fallback.json !== null) return fallback.json;
       return {
         ok: false,
         error: `Backend API endpoint not found (HTTP ${primary.status}). Ensure you opened the live preview server on port 4177 (not a static file preview) or launch via Electron.`,
+        diagnostics: {
+          pageUrl,
+          primary: `${primaryUrl} -> HTTP ${primary.status} (${primary.contentType})`,
+          fallback: `${fallbackUrl} -> HTTP ${fallback.status} (${fallback.contentType})`,
+        },
       };
     }
 
-    return { ok: false, error: `Invalid server response (HTTP ${primary.status}).` };
-  } catch {
+    return {
+      ok: false,
+      error: `Invalid server response (HTTP ${primary.status}).`,
+      diagnostics: {
+        pageUrl,
+        primary: `${primaryUrl} -> HTTP ${primary.status} (${primary.contentType})`,
+      },
+    };
+  } catch (err) {
     return {
       ok: false,
       error: 'Desktop backend unavailable. Launch this app via Electron (`npm run dev` / packaged Windows .exe) or `npm run preview:backend`.',
+      diagnostics: {
+        pageUrl,
+        primary: primaryUrl || endpoint,
+        reason: err?.message || 'Network error',
+      },
     };
   }
 }

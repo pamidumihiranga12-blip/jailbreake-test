@@ -25,7 +25,8 @@ export default function App() {
   const [checklist, setChecklist] = useState([]);
   const [recentLogs, setRecentLogs] = useState([]);
   const [dbStats, setDbStats] = useState(null);
-  const [backendError, setBackendError] = useState('');
+  const [backendError, setBackendError] = useState(null);
+  const [retryingBackend, setRetryingBackend] = useState(false);
   const [compatPrefill, setCompatPrefill] = useState(null);
 
   const [toast, setToast] = useState(null);
@@ -80,42 +81,57 @@ export default function App() {
     }
   }, [notify, reloadLogs]);
 
+  const hydrateFromBackend = useCallback(async (isMountedCheck = () => true) => {
+    const [infoRes, setRes, toolsRes, chkRes, logsRes, statsRes] = await Promise.all([
+      api.getAppInfo(),
+      api.settings.get(),
+      api.tools.list(),
+      api.backup.getChecklist(),
+      api.logs.query({ limit: 15 }),
+      api.settings.getDbStats(),
+    ]);
+    if (!isMountedCheck()) return;
+    if (!infoRes.ok) {
+      setBackendError({
+        message: infoRes.error || 'Could not reach desktop backend.',
+        diagnostics: infoRes.diagnostics || null,
+      });
+      return;
+    }
+    setBackendError(null);
+    setAppInfo(infoRes.info);
+    if (setRes.ok) setSettings(setRes.settings);
+    if (toolsRes.ok) {
+      setTools(toolsRes.tools || []);
+      setVerifiedFiles(toolsRes.verifiedFiles || []);
+    }
+    if (chkRes.ok) setChecklist(chkRes.items || []);
+    if (logsRes.ok) setRecentLogs(logsRes.entries || []);
+    if (statsRes.ok) setDbStats(statsRes.stats);
+
+    // Run one genuine non-intrusive initial USB probe silently
+    const scanRes = await api.device.scan({ manual: false });
+    if (isMountedCheck() && scanRes.ok) setDevice(scanRes.device);
+  }, []);
+
   // Initial load from real SQLite backend
   useEffect(() => {
     let mounted = true;
-    (async () => {
-      const [infoRes, setRes, toolsRes, chkRes, logsRes, statsRes] = await Promise.all([
-        api.getAppInfo(),
-        api.settings.get(),
-        api.tools.list(),
-        api.backup.getChecklist(),
-        api.logs.query({ limit: 15 }),
-        api.settings.getDbStats(),
-      ]);
-      if (!mounted) return;
-      if (!infoRes.ok) {
-        setBackendError(infoRes.error || 'Could not reach desktop backend.');
-        return;
-      }
-      setAppInfo(infoRes.info);
-      if (setRes.ok) setSettings(setRes.settings);
-      if (toolsRes.ok) {
-        setTools(toolsRes.tools || []);
-        setVerifiedFiles(toolsRes.verifiedFiles || []);
-      }
-      if (chkRes.ok) setChecklist(chkRes.items || []);
-      if (logsRes.ok) setRecentLogs(logsRes.entries || []);
-      if (statsRes.ok) setDbStats(statsRes.stats);
-
-      // Run one genuine non-intrusive initial USB probe silently
-      const scanRes = await api.device.scan({ manual: false });
-      if (mounted && scanRes.ok) setDevice(scanRes.device);
-    })();
+    hydrateFromBackend(() => mounted);
     return () => {
       mounted = false;
       if (toastTimer.current) clearTimeout(toastTimer.current);
     };
-  }, []);
+  }, [hydrateFromBackend]);
+
+  const handleRetryBackend = async () => {
+    setRetryingBackend(true);
+    try {
+      await hydrateFromBackend();
+    } finally {
+      setRetryingBackend(false);
+    }
+  };
 
   // Optional auto-refresh timer from Settings
   useEffect(() => {
@@ -204,7 +220,25 @@ export default function App() {
           <div className="mx-auto max-w-7xl space-y-5">
             {backendError && (
               <AlertBanner tone="err" title="Backend Connection Error">
-                {backendError}
+                <div className="space-y-2">
+                  <p>{backendError.message}</p>
+                  {backendError.diagnostics && (
+                    <div className="rounded-lg border border-rose-500/25 bg-black/25 px-3 py-2 font-mono text-[11px] leading-relaxed text-rose-200/90 break-all">
+                      <div>Page: {backendError.diagnostics.pageUrl}</div>
+                      {backendError.diagnostics.primary && <div>Primary: {backendError.diagnostics.primary}</div>}
+                      {backendError.diagnostics.fallback && <div>Fallback: {backendError.diagnostics.fallback}</div>}
+                      {backendError.diagnostics.reason && <div>Detail: {backendError.diagnostics.reason}</div>}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleRetryBackend}
+                    disabled={retryingBackend}
+                    className="btn-secondary text-xs"
+                  >
+                    {retryingBackend ? 'Retrying…' : 'Retry Connection'}
+                  </button>
+                </div>
               </AlertBanner>
             )}
 
