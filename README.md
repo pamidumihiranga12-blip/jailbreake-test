@@ -183,6 +183,17 @@ On Windows, user data is stored in:
 
 ---
 
+## Vercel Web Deployment (Optional Cloud Companion)
+
+The repository also includes `vercel.json` and `api/jb.js` so deploying to **Vercel** runs the real SQLite 3 (`sql.js` WASM in-memory) compatibility engine, tool catalog, and live GitHub Releases checker without 404 errors:
+
+- **`api/jb.js`** serves `/jb-api/*` and `/api/*` via `vercel.json` rewrites (`includeFiles` bundles `sql-wasm.wasm`).
+- **Browser SHA-256 / SHA-1 Hashing:** Clicking **Browse** in **Jailbreak Tools** hashes a local file privately in the browser via the Web Crypto API (zero upload).
+- **Persistence:** Checklist toggles, compatibility check history, hash verification history, and settings persist in browser `localStorage` in cloud mode.
+- **Honest Hardware Limitations:** Cloud web deployments have no access to your PC's USB ports or local Windows `MobileSync\Backup` folders; use the Windows Electron build (`npm run dist:win`) for real USB/usbmuxd/`libimobiledevice` detection and backup inspection.
+
+---
+
 ## Running Tests
 
 ```bash

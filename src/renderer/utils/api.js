@@ -86,11 +86,37 @@ async function httpJson(endpoint, method = 'GET', body = undefined) {
   }
 }
 
+const WEB_STATE_KEY = 'jb-assistant-cloud-state-v1';
+let isServerlessWeb = false;
+
+function readWebState() {
+  try {
+    const raw = window.localStorage.getItem(WEB_STATE_KEY);
+    return raw ? JSON.parse(raw) : { checklist: {}, compatHistory: [], verifiedFiles: [], settings: {} };
+  } catch {
+    return { checklist: {}, compatHistory: [], verifiedFiles: [], settings: {} };
+  }
+}
+
+function writeWebState(next) {
+  try {
+    window.localStorage.setItem(WEB_STATE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
 export const runtimeMode = hasElectron ? 'electron' : 'companion-http';
 
 export const api = {
-  getAppInfo: () =>
-    hasElectron ? window.jbAssistant.getAppInfo() : httpJson('/app/info'),
+  getAppInfo: async () => {
+    if (hasElectron) return window.jbAssistant.getAppInfo();
+    const res = await httpJson('/app/info');
+    if (res.ok && res.info?.mode === 'vercel-serverless') {
+      isServerlessWeb = true;
+    }
+    return res;
+  },
 
   device: {
     scan: (opts = {}) =>
@@ -104,25 +130,78 @@ export const api = {
   },
 
   compat: {
-    check: (payload) =>
-      hasElectron ? window.jbAssistant.compat.check(payload) : httpJson('/compat/check', 'POST', payload),
+    check: async (payload) => {
+      if (hasElectron) return window.jbAssistant.compat.check(payload);
+      const res = await httpJson('/compat/check', 'POST', payload);
+      if (isServerlessWeb && res.ok && res.result) {
+        const state = readWebState();
+        state.compatHistory = [
+          {
+            id: `web-${Date.now()}`,
+            checked_at: res.result.checkedAt || new Date().toISOString(),
+            product_type: res.result.device?.productType || payload.productType,
+            model_name: res.result.device?.name || payload.productType,
+            ios_version: res.result.iosVersion,
+            build_number: res.result.buildNumber || '',
+            overall_status: res.result.overallStatus,
+            matched_tools: (res.result.matchedMethods || []).map((m) => m.methodName),
+          },
+          ...(state.compatHistory || []),
+        ].slice(0, 50);
+        writeWebState(state);
+      }
+      return res;
+    },
     listRules: () =>
       hasElectron ? window.jbAssistant.compat.listRules() : httpJson('/compat/rules'),
-    history: (limit = 25) =>
-      hasElectron ? window.jbAssistant.compat.history(limit) : httpJson(`/compat/history?limit=${encodeURIComponent(limit)}`),
+    history: async (limit = 25) => {
+      if (hasElectron) return window.jbAssistant.compat.history(limit);
+      if (isServerlessWeb) {
+        const state = readWebState();
+        return { ok: true, history: (state.compatHistory || []).slice(0, limit) };
+      }
+      return httpJson(`/compat/history?limit=${encodeURIComponent(limit)}`);
+    },
     catalog: () =>
       hasElectron ? window.jbAssistant.compat.catalog() : httpJson('/compat/catalog'),
   },
 
   tools: {
-    list: () =>
-      hasElectron ? window.jbAssistant.tools.list() : httpJson('/tools'),
+    list: async () => {
+      if (hasElectron) return window.jbAssistant.tools.list();
+      const res = await httpJson('/tools');
+      if (isServerlessWeb && res.ok) {
+        const state = readWebState();
+        return { ...res, verifiedFiles: state.verifiedFiles || [] };
+      }
+      return res;
+    },
     checkUpdates: () =>
       hasElectron ? window.jbAssistant.tools.checkUpdates() : httpJson('/tools/check-updates', 'POST', {}),
     checkOneUpdate: (toolId) =>
       hasElectron ? window.jbAssistant.tools.checkOneUpdate(toolId) : httpJson('/tools/check-one-update', 'POST', { toolId }),
     verifyLocalFile: (payload) =>
       hasElectron ? window.jbAssistant.tools.verifyLocalFile(payload) : httpJson('/tools/verify-file', 'POST', payload),
+    recordBrowserVerification: (result) => {
+      if (!isServerlessWeb || !result) return;
+      const state = readWebState();
+      state.verifiedFiles = [
+        {
+          id: `web-hash-${Date.now()}`,
+          verified_at: result.verifiedAt || new Date().toISOString(),
+          file_name: result.fileName,
+          file_size: result.fileSize,
+          algorithm: result.algorithm,
+          computed_hash: result.computedHash,
+          expected_hash: result.expectedHash,
+          match_status: result.matchStatus,
+          hash_source: result.hashSource,
+          tool_id: result.toolId || null,
+        },
+        ...(state.verifiedFiles || []),
+      ].slice(0, 50);
+      writeWebState(state);
+    },
     downloadOfficial: (toolId) =>
       hasElectron
         ? window.jbAssistant.tools.downloadOfficial(toolId)
@@ -139,16 +218,45 @@ export const api = {
   },
 
   backup: {
-    getChecklist: () =>
-      hasElectron ? window.jbAssistant.backup.getChecklist() : httpJson('/backup/checklist'),
-    setChecklistItem: (itemId, completed) =>
-      hasElectron
-        ? window.jbAssistant.backup.setChecklistItem(itemId, completed)
-        : httpJson('/backup/checklist', 'POST', { itemId, completed }),
-    resetChecklist: () =>
-      hasElectron
-        ? window.jbAssistant.backup.resetChecklist()
-        : httpJson('/backup/checklist/reset', 'POST', {}),
+    getChecklist: async () => {
+      if (hasElectron) return window.jbAssistant.backup.getChecklist();
+      const res = await httpJson('/backup/checklist');
+      if (isServerlessWeb && res.ok) {
+        const saved = readWebState().checklist || {};
+        return {
+          ok: true,
+          items: (res.items || []).map((item) => ({
+            ...item,
+            completed: Object.prototype.hasOwnProperty.call(saved, item.id) ? Boolean(saved[item.id]?.completed) : item.completed,
+            updated_at: saved[item.id]?.updatedAt || item.updated_at,
+          })),
+        };
+      }
+      return res;
+    },
+    setChecklistItem: async (itemId, completed) => {
+      if (hasElectron) return window.jbAssistant.backup.setChecklistItem(itemId, completed);
+      if (isServerlessWeb) {
+        const state = readWebState();
+        state.checklist = {
+          ...(state.checklist || {}),
+          [itemId]: { completed: Boolean(completed), updatedAt: new Date().toISOString() },
+        };
+        writeWebState(state);
+        return api.backup.getChecklist();
+      }
+      return httpJson('/backup/checklist', 'POST', { itemId, completed });
+    },
+    resetChecklist: async () => {
+      if (hasElectron) return window.jbAssistant.backup.resetChecklist();
+      if (isServerlessWeb) {
+        const state = readWebState();
+        state.checklist = {};
+        writeWebState(state);
+        return api.backup.getChecklist();
+      }
+      return httpJson('/backup/checklist/reset', 'POST', {});
+    },
     listDefaultDirs: () =>
       hasElectron ? window.jbAssistant.backup.listDefaultDirs() : httpJson('/backup/default-dirs'),
     inspectDir: (dirPath) =>
@@ -169,14 +277,35 @@ export const api = {
   },
 
   settings: {
-    get: () =>
-      hasElectron ? window.jbAssistant.settings.get() : httpJson('/settings'),
-    update: (updates) =>
-      hasElectron ? window.jbAssistant.settings.update(updates) : httpJson('/settings', 'POST', { updates }),
+    get: async () => {
+      if (hasElectron) return window.jbAssistant.settings.get();
+      const res = await httpJson('/settings');
+      if (isServerlessWeb && res.ok) {
+        const saved = readWebState().settings || {};
+        return { ...res, settings: { ...res.settings, ...saved } };
+      }
+      return res;
+    },
+    update: async (updates) => {
+      if (hasElectron) return window.jbAssistant.settings.update(updates);
+      const res = await httpJson('/settings', 'POST', { updates });
+      if (isServerlessWeb && res.ok) {
+        const state = readWebState();
+        state.settings = { ...(state.settings || {}), ...updates };
+        writeWebState(state);
+        return { ok: true, settings: { ...res.settings, ...state.settings } };
+      }
+      return res;
+    },
     getDbStats: () =>
       hasElectron ? window.jbAssistant.settings.getDbStats() : httpJson('/settings/db-stats'),
-    resetDb: () =>
-      hasElectron ? window.jbAssistant.settings.resetDb() : httpJson('/settings/reset-db', 'POST', {}),
+    resetDb: async () => {
+      if (hasElectron) return window.jbAssistant.settings.resetDb();
+      if (isServerlessWeb) {
+        writeWebState({ checklist: {}, compatHistory: [], verifiedFiles: [], settings: {} });
+      }
+      return httpJson('/settings/reset-db', 'POST', {});
+    },
   },
 
   dialog: {

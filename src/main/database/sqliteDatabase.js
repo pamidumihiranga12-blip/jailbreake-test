@@ -16,6 +16,8 @@ function resolveSqlWasmPath() {
   const candidates = [
     // Packaged Electron (asarUnpack)
     path.join(__dirname, '..', '..', '..', 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm').replace('app.asar', 'app.asar.unpacked'),
+    // Vercel serverless / cwd-relative
+    path.join(process.cwd(), 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm'),
     // Direct Node / dev
     require.resolve('sql.js/dist/sql-wasm.wasm'),
   ];

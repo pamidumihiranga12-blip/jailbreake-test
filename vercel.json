@@ -1,0 +1,21 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/jb.js": {
+      "includeFiles": "node_modules/sql.js/dist/sql-wasm.wasm"
+    }
+  },
+  "rewrites": [
+    { "source": "/jb-api/:path*", "destination": "/api/jb?__jb_path=:path*" },
+    { "source": "/api/app/:path*", "destination": "/api/jb?__jb_path=app/:path*" },
+    { "source": "/api/device/:path*", "destination": "/api/jb?__jb_path=device/:path*" },
+    { "source": "/api/compat/:path*", "destination": "/api/jb?__jb_path=compat/:path*" },
+    { "source": "/api/tools/:path*", "destination": "/api/jb?__jb_path=tools/:path*" },
+    { "source": "/api/tools", "destination": "/api/jb?__jb_path=tools" },
+    { "source": "/api/backup/:path*", "destination": "/api/jb?__jb_path=backup/:path*" },
+    { "source": "/api/logs/:path*", "destination": "/api/jb?__jb_path=logs/:path*" },
+    { "source": "/api/settings/:path*", "destination": "/api/jb?__jb_path=settings/:path*" },
+    { "source": "/api/settings", "destination": "/api/jb?__jb_path=settings" }
+  ]
+}

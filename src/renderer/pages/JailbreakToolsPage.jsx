@@ -32,12 +32,14 @@ export function JailbreakToolsPage({ tools, verifiedFiles, onReloadTools, onOpen
 
   // Hash verifier state
   const [verifyFilePath, setVerifyFilePath] = useState('');
+  const [selectedBrowserFile, setSelectedBrowserFile] = useState(null);
   const [verifyToolId, setVerifyToolId] = useState('dopamine');
   const [verifyAlgo, setVerifyAlgo] = useState('sha256');
   const [verifyExpected, setVerifyExpected] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState(null);
   const [verifyError, setVerifyError] = useState('');
+  const fileInputRef = React.useRef(null);
 
   useEffect(() => {
     const unsubscribe = api.tools.onDownloadProgress((p) => {
@@ -114,10 +116,35 @@ export function JailbreakToolsPage({ tools, verifiedFiles, onReloadTools, onOpen
   const handleBrowseFile = async () => {
     const res = await api.dialog.selectFile({ title: 'Select Downloaded Jailbreak File to Verify' });
     if (res.ok && !res.canceled && res.path) {
+      setSelectedBrowserFile(null);
       setVerifyFilePath(res.path);
+      return;
+    }
+    // In browser / Vercel mode, use native <input type="file"> + Web Crypto API (zero upload)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
     } else if (!res.ok && res.error) {
       onNotify('info', res.error);
     }
+  };
+
+  const handleBrowserFilePicked = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSelectedBrowserFile(file);
+    setVerifyFilePath(file.name);
+    setVerifyError('');
+    setVerifyResult(null);
+  };
+
+  const hashBrowserFile = async (file, algo) => {
+    const webAlgo = algo === 'sha1' ? 'SHA-1' : 'SHA-256';
+    const buf = await file.arrayBuffer();
+    const digest = await window.crypto.subtle.digest(webAlgo, buf);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
   };
 
   const handleVerifyHash = async (e) => {
@@ -126,6 +153,35 @@ export function JailbreakToolsPage({ tools, verifiedFiles, onReloadTools, onOpen
     setVerifyResult(null);
     setVerifying(true);
     try {
+      // Real client-side Web Crypto verification when user picked a browser File (zero upload)
+      if (selectedBrowserFile && window.crypto?.subtle) {
+        const algoKey = verifyAlgo === 'sha1' ? 'sha1' : 'sha256';
+        const computed = await hashBrowserFile(selectedBrowserFile, algoKey);
+        const tool = tools.find((t) => t.id === verifyToolId) || null;
+        let expected = verifyExpected.trim().toLowerCase().replace(/^sha(256|1):/i, '');
+        let hashSource = 'User-provided hash';
+        if (!expected && tool) {
+          expected = (algoKey === 'sha1' ? tool.primary_asset_sha1 : tool.primary_asset_sha256) || '';
+          hashSource = tool.hash_source || `${tool.name} upstream record`;
+        }
+        const matchStatus = !expected ? 'no_reference' : computed === expected ? 'verified_match' : 'mismatch';
+        const result = {
+          fileName: selectedBrowserFile.name,
+          fileSize: selectedBrowserFile.size,
+          algorithm: algoKey.toUpperCase(),
+          computedHash: computed,
+          expectedHash: expected || null,
+          matchStatus,
+          hashSource: `${hashSource} (computed locally in browser via Web Crypto API — file not uploaded)`,
+          verifiedAt: new Date().toISOString(),
+          toolId: tool?.id || null,
+        };
+        setVerifyResult(result);
+        api.tools.recordBrowserVerification?.(result);
+        await onReloadTools();
+        return;
+      }
+
       const res = await api.tools.verifyLocalFile({
         filePath: verifyFilePath,
         toolId: verifyToolId,
@@ -138,6 +194,8 @@ export function JailbreakToolsPage({ tools, verifiedFiles, onReloadTools, onOpen
         setVerifyResult(res.result);
         await onReloadTools();
       }
+    } catch (err) {
+      setVerifyError(err?.message || 'Hash verification failed.');
     } finally {
       setVerifying(false);
     }
@@ -160,11 +218,20 @@ export function JailbreakToolsPage({ tools, verifiedFiles, onReloadTools, onOpen
             </label>
             <div className="flex gap-2">
               <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                onChange={handleBrowserFilePicked}
+              />
+              <input
                 id="verify-path"
                 type="text"
                 value={verifyFilePath}
-                onChange={(e) => setVerifyFilePath(e.target.value)}
-                placeholder="C:\Users\...\Downloads\Dopamine.ipa"
+                onChange={(e) => {
+                  setSelectedBrowserFile(null);
+                  setVerifyFilePath(e.target.value);
+                }}
+                placeholder="C:\Users\...\Downloads\Dopamine.ipa (or click Browse)"
                 className="panel-input font-mono text-xs"
                 required
               />

@@ -26,7 +26,11 @@ export function TopBar({ activePage, device, scanning, onScanDevice, appInfo, ru
           className="hidden md:inline-flex"
         >
           <Terminal className="h-3 w-3" />
-          {isElectron ? 'Electron Desktop IPC' : 'Companion API Mode'}
+          {isElectron
+            ? 'Electron Desktop IPC'
+            : appInfo?.mode === 'vercel-serverless'
+              ? 'Web Mode (No USB)'
+              : 'Companion API Mode'}
         </StatusBadge>
 
         <StatusBadge

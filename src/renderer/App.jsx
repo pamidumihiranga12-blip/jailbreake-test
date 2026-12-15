@@ -82,14 +82,7 @@ export default function App() {
   }, [notify, reloadLogs]);
 
   const hydrateFromBackend = useCallback(async (isMountedCheck = () => true) => {
-    const [infoRes, setRes, toolsRes, chkRes, logsRes, statsRes] = await Promise.all([
-      api.getAppInfo(),
-      api.settings.get(),
-      api.tools.list(),
-      api.backup.getChecklist(),
-      api.logs.query({ limit: 15 }),
-      api.settings.getDbStats(),
-    ]);
+    const infoRes = await api.getAppInfo();
     if (!isMountedCheck()) return;
     if (!infoRes.ok) {
       setBackendError({
@@ -100,6 +93,15 @@ export default function App() {
     }
     setBackendError(null);
     setAppInfo(infoRes.info);
+
+    const [setRes, toolsRes, chkRes, logsRes, statsRes] = await Promise.all([
+      api.settings.get(),
+      api.tools.list(),
+      api.backup.getChecklist(),
+      api.logs.query({ limit: 15 }),
+      api.settings.getDbStats(),
+    ]);
+    if (!isMountedCheck()) return;
     if (setRes.ok) setSettings(setRes.settings);
     if (toolsRes.ok) {
       setTools(toolsRes.tools || []);
